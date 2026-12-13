@@ -1,13 +1,13 @@
 # 📊 Neal Kauffman | Professional Portfolio
 
-[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://your-portfolio-url.streamlit.app/)
+[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)]([https://professional-portfolio-kauffman.streamlit.app/])
 [![Python](https://img.shields.io/badge/Python-3.9%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
 [![CI/CD Pipeline](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions%20%2B%20Selenium-2088FF?logo=github-actions&logoColor=white)](https://github.com/ntkauffman1/professional-portfolio/actions)
 
 An interactive, multi-page **Streamlit** web application showcasing my work across data analytics, systems analysis, IT project management, Python development, and automated CI/CD monitoring.
 
-> 🔗 **Live Portfolio:** [Launch Interactive App]([https://your-portfolio-url.streamlit.app/](https://professional-portfolio-kauffman.streamlit.app/)) 
+> 🔗 **Live Portfolio:** [Launch Interactive App]([https://professional-portfolio-kauffman.streamlit.app/]) 
 
 ## 🚀 Overview
 
@@ -98,7 +98,7 @@ Built with Python and Streamlit, this portfolio serves as a centralized hub for 
    streamlit run streamlit_app.py
    ```
 
-   *(Replace `streamlit_app.py` with your main script filename if different.)*
+   
 
 ## 📁 Project Assets & File Structure
 
