@@ -7,7 +7,7 @@
 
 An interactive, multi-page **Streamlit** web application showcasing my work across data analytics, systems analysis, IT project management, Python development, and automated CI/CD monitoring.
 
-> 🔗 **Live Portfolio:** [Launch Interactive App](https://your-portfolio-url.streamlit.app/) *(Update this link with your deployed Streamlit Community Cloud URL)*
+> 🔗 **Live Portfolio:** [Launch Interactive App]([https://your-portfolio-url.streamlit.app/](https://professional-portfolio-kauffman.streamlit.app/)) 
 
 ## 🚀 Overview
 
