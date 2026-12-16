@@ -1,8 +1,119 @@
+import io
 import streamlit as st
 import pandas as pd
 import sqlite3
 import os
+import xml.etree.ElementTree as ET
+from pathlib import Path
+import plotly.express as px
+import pypdfium2 as pdfium
 import streamlit.components.v1 as components
+
+ITPM_DIR = Path("itpm_docs")
+
+MIME_TYPES = {
+    ".pdf": "application/pdf",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".xml": "application/xml",
+}
+
+
+@st.cache_data
+def render_pdf_pages(pdf_path_str: str) -> list[bytes]:
+    pdf = pdfium.PdfDocument(pdf_path_str)
+    rendered_pages = []
+    try:
+        for page_index in range(len(pdf)):
+            page = pdf[page_index]
+            try:
+                bitmap = page.render(scale=2)
+                try:
+                    image = bitmap.to_pil()
+                    try:
+                        with io.BytesIO() as image_bytes:
+                            image.save(image_bytes, format="PNG")
+                            rendered_pages.append(image_bytes.getvalue())
+                    finally:
+                        image.close()
+                finally:
+                    bitmap.close()
+            finally:
+                page.close()
+    finally:
+        pdf.close()
+    return rendered_pages
+
+
+@st.cache_data
+def parse_ms_project_xml(xml_path_str: str) -> pd.DataFrame:
+    tree = ET.parse(xml_path_str)
+    root = tree.getroot()
+    ns = {"ms": "http://schemas.microsoft.com/project"}
+
+    rows = []
+    for task in root.findall(".//ms:Task", ns):
+        name = task.findtext("ms:Name", default="", namespaces=ns)
+        start = task.findtext("ms:Start", default="", namespaces=ns)
+        finish = task.findtext("ms:Finish", default="", namespaces=ns)
+        summary = task.findtext("ms:Summary", default="0", namespaces=ns)
+        critical = task.findtext("ms:Critical", default="0", namespaces=ns)
+        outline = task.findtext("ms:OutlineNumber", default="", namespaces=ns)
+
+        if start and finish and summary != "1" and start != finish:
+            rows.append({
+                "Task": f"{outline} {name}",
+                "Start": pd.to_datetime(start),
+                "Finish": pd.to_datetime(finish),
+                "Path": "Critical Path" if critical == "1" else "Non-Critical",
+            })
+
+    return pd.DataFrame(rows, columns=["Task", "Start", "Finish", "Path"])
+
+
+def display_artifact(filename: str, key: str):
+    XLSX_CHARTS = {
+        "Weighted Scoring Model.xlsx": "WeightedScoringModel.png",
+        "Project Resource Histogram.xlsx": "ResourceHistogram.png",
+        "Pareto Chart.xlsx": "ParetoChart.png",
+        "Weighted Scoring Model- Vendor Proposals.xlsx": "VendorProposals.png",
+    }
+
+    file_path = ITPM_DIR / filename
+    if not file_path.exists():
+        alt_path = ITPM_DIR / f"{file_path.stem.rstrip()} {file_path.suffix}"
+        if alt_path.exists():
+            file_path = alt_path
+        else:
+            st.warning(f"Missing file: `{filename}`")
+            return
+
+    file_type = file_path.suffix.lower()
+    if file_type == ".pdf":
+        pages = render_pdf_pages(str(file_path))
+        st.image(
+            pages,
+            caption=[f"Page {page_number}" for page_number in range(1, len(pages) + 1)],
+            width="stretch",
+        )
+    elif file_type == ".xlsx":
+        chart_filename = XLSX_CHARTS.get(file_path.name)
+        if chart_filename:
+            chart_path = ITPM_DIR / chart_filename
+            if chart_path.exists():
+                st.image(str(chart_path), use_container_width=True)
+        workbook_data = pd.read_excel(file_path, dtype="string")
+        st.dataframe(workbook_data, width="stretch")
+    elif file_type == ".xml":
+        st.info("The interactive project schedule is available in Tab 2: Scope & Schedule.")
+
+    st.download_button(
+        label=f"⬇️ Download {file_path.name}",
+        data=file_path.read_bytes(),
+        file_name=file_path.name,
+        mime=MIME_TYPES.get(file_type, "application/octet-stream"),
+        key=key,
+    )
+
 
 # 1. Page Configuration
 st.set_page_config(page_title="Neal Kauffman | Professional Portfolio", page_icon="📊", layout="wide")
@@ -59,6 +170,11 @@ st.markdown("""
         color: rgba(200, 200, 200, 0.85);
         line-height: 1.45;
         margin: 0;
+    }
+    .st-key-itpm_artifact_selector label {
+        color: #ff4b4b !important;
+        font-size: 1.3rem !important;
+        font-weight: 800 !important;
     }
     </style>
 """, unsafe_allow_html=True)
@@ -669,149 +785,309 @@ FROM Movies;
 
 elif page == "ITPM Prioritization Business Case":
     st.title("📋 IT Project Evaluation & Prioritization")
-    st.subheader("Manage Your Health, INC — Executive Business Case")
+    st.subheader("Manage Your Health, Inc. | Recreation & Wellness Intranet")
 
-    st.markdown("""
-    > **Context:** Executive assessment evaluating four competing IT initiatives to reduce operational costs, modernize infrastructure, and recover capital from an estimated 20% excess in healthcare premiums across 20,000 full-time employees.
-    """)
+    kpi_columns = st.columns(4)
+    with kpi_columns[0]:
+        st.metric("Development Budget", "$200,000", help="In-house intranet build")
+    with kpi_columns[1]:
+        st.metric("Target Timeline", "6 Months", help="Mar – Sep 2026")
+    with kpi_columns[2]:
+        st.metric("Annual Savings", "$600,000 / yr", help="$30 × 20,000 FT staff")
+    with kpi_columns[3]:
+        st.metric("4-Year Projected ROI", "$2.4M", help="Payback < 6 months")
 
-    # Executive Summary Metrics
-    col1, col2, col3, col4 = st.columns(4)
-    with col1:
-        st.metric(
-            label="Top Priority Initiative",
-            value="Wellness Intranet",
-            help="Recommended based on fast payback period and immediate cost reduction."
-        )
-    with col2:
-        st.metric(
-            label="Projected Annual Savings",
-            value="$600,000",
-            delta="Immediate Cost Reduction"
-        )
-    with col3:
-        st.metric(
-            label="Estimated Initial Cost",
-            value="$200,000"
-        )
-    with col4:
-        st.metric(
-            label="Payback Period",
-            value="< 6 Months",
-            delta="Rapid ROI"
-        )
-
-    st.markdown("---")
-
-    st.subheader("📊 Strategic Evaluation Matrix")
-
-    portfolio_data = [
-        {
-            "Project Name": "Recreation and Wellness Intranet",
-            "Strategic Focus": "Internal Cost Reduction",
-            "Upfront Cost": 200000,
-            "Net Annual Benefit": 600000,
-            "4-Year Net Value": 2200000,
-            "Strategic Impact": "High",
-            "Key Non-Financial Benefit": "Employee health, retention, and morale"
-        },
-        {
-            "Project Name": "Health Coverage Business Model",
-            "Strategic Focus": "Cost Reduction & App Dev",
-            "Upfront Cost": 100000,
-            "Net Annual Benefit": 400000,
-            "4-Year Net Value": 1500000,
-            "Strategic Impact": "High",
-            "Key Non-Financial Benefit": "Data-driven leverage for premium negotiations"
-        },
-        {
-            "Project Name": "Cross-Selling System",
-            "Strategic Focus": "Revenue Growth",
-            "Upfront Cost": 800000,
-            "Net Annual Benefit": 200000,
-            "4-Year Net Value": 0,
-            "Strategic Impact": "Medium",
-            "Key Non-Financial Benefit": "Customer retention via targeted discounting"
-        },
-        {
-            "Project Name": "Web-Enhanced Comms System",
-            "Strategic Focus": "Web Ops & Delivery Optimization",
-            "Upfront Cost": 3000000,
-            "Net Annual Benefit": 1400000,
-            "4-Year Net Value": 2600000,
-            "Strategic Impact": "High (Deferred)",
-            "Key Non-Financial Benefit": "Streamlined supply chain logistics"
-        }
-    ]
-
-    df_itpm = pd.DataFrame(portfolio_data)
-
-    st.dataframe(
-        df_itpm,
-        column_config={
-            "Upfront Cost": st.column_config.NumberColumn(format="$%d"),
-            "Net Annual Benefit": st.column_config.NumberColumn(format="$%d/yr"),
-            "4-Year Net Value": st.column_config.NumberColumn(format="$%d"),
-        },
-        use_container_width=True,
-        hide_index=True
-    )
-
-    st.markdown("---")
-
-    st.subheader("🔍 Financial Back-Up & Projections")
-
-    tab_itpm1, tab_itpm2, tab_itpm3, tab_itpm4 = st.tabs([
-        "1. Recreation & Wellness Intranet",
-        "2. Health Coverage Model",
-        "3. Cross-Selling System",
-        "4. Web-Enhanced Comms"
+    case_tabs = st.tabs([
+        "1. Business Case & Selection",
+        "2. Scope & Schedule",
+        "3. Execution & Risk",
+        "4. Procurement & Change",
+        "5. Full Artifact Library",
     ])
 
-    with tab_itpm1:
-        st.markdown("""
-        * **Employee Base:** 20,000 full-time employees
-        * **Per-Employee Savings:** $30 / employee / year
-        * **Gross Annual Savings:** **$600,000 / year**
-        * **4-Year Cumulative Savings:** **$2,400,000**
-        * **Implementation Cost:** $200,000
-        * **Verdict:** **Immediate Priority.** Fully recovers upfront implementation costs within 4 to 5 months of rollout (well before the 6-month deadline).
-        """)
+    with case_tabs[0]:
+        st.markdown(
+            r"Manage Your Health, Inc. (MYH) was paying **20% more than the industry "
+            r"average** for employee healthcare premiums, driven in part by poor "
+            r"employee health. Its strategic objective was to build an application "
+            r"inside the existing intranet that could increase wellness participation "
+            r"and save at least \$30 per employee each year over four years, across a "
+            r"workforce of more than 20,000 full-time staff."
+        )
+        comparison = pd.DataFrame([
+            {
+                "Project": "Recreation & Wellness Intranet",
+                "Investment / Cost": "$200,000",
+                "Annual Savings / Profit": "$600,000",
+                "4-Year Value": "$2,400,000",
+                "Decision": "Selected",
+            },
+            {
+                "Project": "Health Coverage Model",
+                "Investment / Cost": "$100,000",
+                "Annual Savings / Profit": "$400,000",
+                "4-Year Value": "$1,600,000",
+                "Decision": "Secondary",
+            },
+            {
+                "Project": "Web-Enhanced Comms",
+                "Investment / Cost": "$3,000,000",
+                "Annual Savings / Profit": "$1,400,000",
+                "4-Year Value": "$4,200,000",
+                "Decision": "Deferred",
+            },
+            {
+                "Project": "Cross-Selling",
+                "Investment / Cost": "$800,000/yr maintenance",
+                "Annual Savings / Profit": "$200,000 profit",
+                "4-Year Value": "$800,000",
+                "Decision": "Reassess",
+            },
+        ])
+        st.dataframe(comparison, width="stretch", hide_index=True)
+        selection_chart = ITPM_DIR / "WeightedScoringModel.png"
+        if selection_chart.exists():
+            st.image(
+                str(selection_chart),
+                caption="Weighted Scoring Model — Project Selection Results",
+                use_container_width=True,
+            )
+        st.subheader("Why This Project Won")
+        st.markdown(
+            r"The Recreation & Wellness Intranet earned the strongest overall score by "
+            r"aligning closely with MYH's strategy (90), paying back quickly on a "
+            r"\$200,000 investment that targets \$600,000 in annual savings (ROI: 85), "
+            r"and limiting technical risk through reuse of the current intranet, with "
+            r"no new hardware or software purchases (Implementation: 90). Its "
+            r"company-wide reach also produced the highest employee-impact score (95)."
+            "\n\n"
+            r"The alternatives each had a material trade-off. Web-Enhanced Comms "
+            r"offered the largest gross savings at \$2M per year, but combining "
+            r"incompatible systems created severe implementation risk (40) alongside "
+            r"a \$3.0M upfront cost. Cross-Selling's \$800,000 annual maintenance "
+            r"reduced its \$1M in annual profit to \$200,000. The Health Coverage "
+            r"Model was inexpensive at \$100,000 and straightforward to build "
+            r"(Implementation: 95), but its benefits reached a smaller group of "
+            r"managers and analysts (Impact: 70)."
+        )
+        st.success(
+            r"**Decision: build the intranet in-house.** The \$200,000 development "
+            r"budget protects control of the solution while targeting \$600,000 in "
+            r"annual savings, with projected payback in under six months."
+        )
 
-    with tab_itpm2:
-        st.markdown("""
-        * **Employee Base:** 20,000 full-time employees
-        * **Per-Employee Savings:** $20 / employee / year
-        * **Gross Annual Savings:** **$400,000 / year**
-        * **4-Year Cumulative Savings:** **$1,600,000**
-        * **Implementation Cost:** $100,000
-        * **Verdict:** High ROI secondary candidate. Combining this with the Wellness Intranet yields **$1,000,000/yr in recurring operational savings** against an initial combined $300,000 investment.
-        """)
+    with case_tabs[1]:
+        st.markdown(
+            r"The Scope Statement defines four connected deliverables: (1) an Activity "
+            r"Registration Portal; (2) a Health Class Enrollment System for weight "
+            r"management, stress reduction, and smoking cessation; (3) an Engagement "
+            r"Tracking Database; and (4) an Automated Wellness Incentive Engine. "
+            r"Delivery is intentionally limited to software development and integration "
+            r"with existing systems—no new hardware or software purchases are in scope."
+        )
+        st.subheader("Master Project Schedule")
+        xml_file = ITPM_DIR / "XML Gantt chart.xml"
+        if xml_file.is_file():
+            gantt_df = parse_ms_project_xml(str(xml_file))
+            if gantt_df.empty:
+                st.info("The project schedule contains no tasks to display.")
+            else:
+                gantt_figure = px.timeline(
+                    gantt_df,
+                    x_start="Start",
+                    x_end="Finish",
+                    y="Task",
+                    color="Path",
+                    color_discrete_map={
+                        "Critical Path": "#FF4B4B",
+                        "Non-Critical": "#1F77B4",
+                    },
+                    title="Recreation & Wellness Intranet — Master Schedule",
+                )
+                gantt_figure.update_yaxes(autorange="reversed")
+                st.plotly_chart(gantt_figure, width="stretch")
+        else:
+            st.warning("Missing file: `XML Gantt chart.xml`")
 
-    with tab_itpm3:
-        st.markdown("""
-        * **Gross Annual Revenue:** $1,000,000
-        * **Recurring Maintenance / Dev Cost:** $800,000 / year
-        * **Net Annual Profit:** **$200,000 / year**
-        * **Verdict:** **Requires Re-evaluation.** High maintenance overhead cuts margins down to 20%. Recommend negotiating vendor/development costs before committing capital.
-        """)
+        st.subheader("Requirements Traceability Highlights")
+        rtm_highlights = pd.DataFrame([
+            {"ID": "01", "Requirement": "System adoption", "Target": "≥80% of 25,000 staff in 30 days", "Verification": "SQL usage query"},
+            {"ID": "02", "Requirement": "Health improvement", "Target": "20% report goal within 6 months", "Verification": "Health outcomes report"},
+            {"ID": "03", "Requirement": "Performance", "Target": "<2 seconds at peak load", "Verification": "Peak-load test"},
+            {"ID": "04", "Requirement": "Usability", "Target": "<5% of interactions generate Help Desk tickets", "Verification": "Ticket-rate monitoring"},
+            {"ID": "05", "Requirement": "Engagement", "Target": "≥2 logins per week", "Verification": "Login analytics"},
+        ])
+        st.dataframe(rtm_highlights, width="stretch", hide_index=True)
+        st.markdown(
+            r"The five-phase WBS moves from Project Management through Requirements & "
+            r"Design, Development, Testing & Integration, and Training & Implementation. "
+            r"Development proceeds in parallel on the Sports Registration Portal and "
+            r"Health Class Enrollment System before converging on database integration "
+            r"and a small-scale beta test. Under the RACI, Programmer/Analysts Neal and "
+            r"Bonnie lead unit and integration testing; Network Specialist Patrick owns "
+            r"backend server-load testing; Business Analyst Nancy coordinates UAT with "
+            r"User Representatives; external consultants conduct heavy-load and stress "
+            r"testing; and Project Manager Tony remains accountable for milestones."
+        )
+        st.subheader("Testing Phase Resource Allocation (Weeks 1–6)")
+        st.caption("Resource allocation peaks at 9 testers/user-group staff in Weeks 5–6.")
+        resource_chart = ITPM_DIR / "ResourceHistogram.png"
+        if resource_chart.exists():
+            st.image(str(resource_chart), use_container_width=True)
 
-    with tab_itpm4:
-        st.markdown("""
-        * **Initial Investment:** $3,000,000 (Year 1)
-        * **Gross Annual Operational Savings:** $2,000,000 / year
-        * **Annual Maintenance (20%):** $600,000 / year
-        * **Net Annual Benefit:** **$1,400,000 / year** (starting Year 2)
-        * **Verdict:** Offers the largest absolute long-term savings, but demands significant upfront capital. Recommended as a phase-two initiative after short-term savings are secured.
-        """)
+    with case_tabs[2]:
+        st.markdown(
+            r"The April 6–10 progress report showed development holding to schedule, "
+            r"including completion of unit testing for the personal health tracking "
+            r"model. Close coordination among developers kept code dependencies moving, "
+            r"and the team launched a centralized SharePoint repository to replace "
+            r"version-prone email attachments. At the same time, primary HR liaison "
+            r"Yusaff's departure stalled the incentive module's HR policy rules, making "
+            r"immediate escalation to the Head of HR necessary."
+        )
+        st.subheader("Execution Governance")
+        governance_columns = st.columns(3)
+        with governance_columns[0]:
+            st.info("**Version control**\n\nSharePoint provides centralized document version control.")
+        with governance_columns[1]:
+            st.info("**User acceptance testing**\n\nUAT sessions use a round-robin format.")
+        with governance_columns[2]:
+            st.info("**Escalation**\n\nIssues have a 48-hour escalation SLA.")
 
-    with st.expander("📌 View Recommendation & Phased Implementation Memo"):
-        st.markdown("""
-        ### Final Recommendation Memo
-        1. **Phase 1 (Immediate Execution):** Greenlight the **Recreation and Wellness Intranet Project** ($200k cost) and **Health Coverage Business Model** ($100k cost). Combined, they yield ~$1,000,000 in immediate recurring annual savings on a modest $300,000 total outlay.
-        2. **Phase 2 (Long-term Infrastructure):** Sequence the **Web-Enhanced Communications System** once early Phase 1 cash flows normalize, offsetting the $3.0M upfront capital requirement.
-        3. **Phase 3 (Scope Reassessment):** Pause the **Cross-Selling System** until maintenance and development overhead can be engineered down to a sustainable operating ratio.
-        """)
+        st.markdown(
+            r"Both downside and upside risks were budgeted because the team was small "
+            r"and specialized—with Patrick as its sole network specialist—and had "
+            r"already experienced turnover. R02, Loss of Key Personnel, was rated "
+            r"Probability 6 / Impact 8 and funded at \$1,440 for mandatory weekly "
+            r"cross-training and daily repository documentation. R04, Viral System "
+            r"Adoption, was treated as a high-impact opportunity (Probability 5 / "
+            r"Impact 8) and funded at \$1,900 to be exploited through corporate "
+            r"marketing, automated Early Bird digital incentives, and physical prizes "
+            r"for the first 1,000 sign-ups."
+        )
+        st.subheader("Risk Response Spotlight")
+        risk_columns = st.columns(2)
+        with risk_columns[0]:
+            st.markdown("#### Negative Risk R02 — Loss of Key Personnel")
+            st.metric("Probability × Impact", "6 × 8")
+            st.markdown(
+                r"**Response:** Mitigate  \n"
+                r"**Actions:** 1 hr/week cross-training and daily documentation  \n"
+                r"**Response cost:** \$1,440"
+            )
+        with risk_columns[1]:
+            st.markdown("#### Positive Risk R04 — Viral System Adoption")
+            st.metric("Probability × Impact", "5 × 8")
+            st.markdown(
+                r"**Response:** Exploit  \n"
+                r"**Actions:** Marketing, Early Bird incentives, and 1,000 prizes  \n"
+                r"**Response cost:** \$1,900"
+            )
+        st.subheader("Program Demand Analysis (Pareto Chart)")
+        st.caption(
+            "Employee survey demand is concentrated: Weight Reduction, Walking, and "
+            "Stop Smoking account for over 70% of total interest. This concentration "
+            "guides development and marketing to focus on these programs first."
+        )
+        pareto_chart = ITPM_DIR / "ParetoChart.png"
+        if pareto_chart.exists():
+            st.image(str(pareto_chart), use_container_width=True)
+
+    with case_tabs[3]:
+        st.subheader("Hybrid Make-vs.-Buy Strategy")
+        st.markdown(
+            r"MYH chose a hybrid make-vs.-buy model to keep technical training and "
+            r"portal development within Internal IT, where support could remain aligned "
+            r"with existing systems, while outsourcing the employee incentive campaign "
+            r"to Supplier A. Proposal 2 led the vendor evaluation, and its Fixed-Price "
+            r"Incentive Fee (FPIF) clauses tie payouts to verified adoption, monthly "
+            r"active usage, and healthcare-renewal savings."
+        )
+        incentive_columns = st.columns(3)
+        with incentive_columns[0]:
+            st.metric(
+                "Mass Adoption Bonus",
+                "$25,000",
+                help="Earned when adoption exceeds 75% within 90 days.",
+            )
+        with incentive_columns[1]:
+            st.metric(
+                "MAU Dividend",
+                "$2,000/mo",
+                help="Earned when monthly active users exceed 50%.",
+            )
+        with incentive_columns[2]:
+            st.metric(
+                "Shared Savings Bonus",
+                "2%",
+                help="Performance incentive based on shared savings.",
+            )
+        vendor_chart = ITPM_DIR / "VendorProposals.png"
+        if vendor_chart.exists():
+            st.image(
+                str(vendor_chart),
+                caption="Vendor Proposal Evaluation — Proposal 2 Selected",
+                use_container_width=True,
+            )
+
+        st.markdown(
+            r"Communication was tailored to each stakeholder's influence and interest. "
+            r"Executive Sponsor Hilary received concise weekly summaries, while HR "
+            r"VP and Co-Sponsor Gayle partnered with the team in bi-weekly one-on-ones "
+            r"to validate Supplier A's business rules. The team enforced delivery SLAs "
+            r"with vendor lead Marcus and channeled vocal user representative Victor's "
+            r"feedback constructively through time-boxed Round-Robin sessions."
+        )
+        st.subheader("Stakeholder Engagement Matrix")
+        stakeholder_matrix = pd.DataFrame([
+            {"Stakeholder": "Hilary", "Role": "Sponsor", "Engagement": "Executive decisions and sponsorship"},
+            {"Stakeholder": "Gayle", "Role": "HR VP", "Engagement": "HR alignment and employee adoption"},
+            {"Stakeholder": "Marcus", "Role": "Supplier A", "Engagement": "Vendor deliverables and contract performance"},
+            {"Stakeholder": "Victor", "Role": "Vocal User Rep", "Engagement": "User feedback and acceptance testing"},
+        ])
+        st.dataframe(stakeholder_matrix, width="stretch", hide_index=True)
+        st.warning(
+            r"**Change Request #001 — Mobile App & Wearable API:** This request adds "
+            r"\$30,000, one mobile developer, and a third-party API security review. "
+            r"Rather than risk the six-month baseline and \$200,000 budget, the Change "
+            r"Control Board recommended launching the desktop intranet on schedule and "
+            r"staging mobile and wearable synchronization for **Version 1.1**."
+        )
+
+    with case_tabs[4]:
+        artifact_files = [
+            "Neal_Kauffman_IT_Project_Eval_and_Prioritization_Business_Case.pdf",
+            "Weighted Scoring Model.xlsx",
+            "Weighted Scoring Model Analysis.pdf",
+            "Business Case.pdf",
+            "Scope Statement.pdf",
+            "Requirements Traceability Matrix.pdf",
+            "Work Breakdown Structure (WBS).pdf",
+            "Project Charter.pdf",
+            "Network-Precedence Diagram (PDM).pdf",
+            "XML Gantt chart.xml",
+            "Pareto Chart.xlsx",
+            "RACI chart.pdf",
+            "Project Resource Histogram.xlsx",
+            "Communication Management Plan Version 1.0.pdf",
+            "Weekly Progress Report.pdf",
+            "Risk Register.xlsx",
+            "Probability-Impact Matrix.pdf",
+            "Rationale And Response.pdf",
+            "Memo.pdf",
+            "Weighted Scoring Model- Vendor Proposals.xlsx",
+            "Contract Clauses-Vendor Incentive Program.pdf",
+            "Stakeholder Register.pdf",
+            "Stakeholder Management Strategy.pdf",
+            "Issue Log.xlsx",
+            "Change Request.pdf",
+        ]
+        selected_artifact = st.selectbox(
+            "🔽 Choose a project artifact",
+            artifact_files,
+            key="itpm_artifact_selector",
+        )
+        display_artifact(selected_artifact, key=f"itpm_artifact_{artifact_files.index(selected_artifact)}")
 
 elif page == "Systems Analysis & Architecture":
     st.title("🏗️ Systems Analysis & Cloud Architecture")
@@ -1255,4 +1531,3 @@ elif page == "Reference Guide":
     
     # A professional button to open the app in a new tab
     st.link_button("Launch Full Reference Guide App ↗️", "https://analyst-reference-guide-ntkauffman1.streamlit.app/", type="primary", use_container_width=True)
-
